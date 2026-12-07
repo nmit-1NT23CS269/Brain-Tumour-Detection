@@ -2342,6 +2342,33 @@ def page_about() -> None:
     _card_end()
 
 
+def _render_mastishka_turn_meta(turn_idx: int, turn: dict) -> None:
+    """Render source chips and 👍/👎 feedback controls for assistant turns."""
+    facts = turn.get("retrieved_facts", [])
+    sources = list(dict.fromkeys(
+        [f.get("source") for f in facts if f.get("source")]
+        + ([turn["source"]] if turn.get("source") else [])
+    ))
+    if sources:
+        chips = " ".join(
+            f'<span style="display:inline-block;padding:2px 8px;margin:2px 4px 2px 0;'
+            f'border-radius:999px;background:rgba(17,124,118,.1);color:#117c76;'
+            f'font-size:12px;font-weight:600;">{html.escape(str(s))}</span>'
+            for s in sources
+        )
+        st.markdown(chips, unsafe_allow_html=True)
+    if turn.get("role") == "assistant" and turn_idx > 0:
+        fb_store = st.session_state.setdefault("mastishka_feedback", {})
+        current_fb = fb_store.get(turn_idx)
+        c1, c2, _ = st.columns([0.12, 0.12, 0.76])
+        if c1.button("👍", key=f"fb_up_{turn_idx}", type="primary" if current_fb == "up" else "secondary"):
+            fb_store[turn_idx] = "up"
+            st.rerun()
+        if c2.button("👎", key=f"fb_down_{turn_idx}", type="primary" if current_fb == "down" else "secondary"):
+            fb_store[turn_idx] = "down"
+            st.rerun()
+
+
 def page_mastishka() -> None:
     scan_context = None
     chat_context_id = f"user:{current_user_id()}"
@@ -2612,9 +2639,10 @@ def page_mastishka() -> None:
                         key=f"quick_{question}",
                     ):
                         quick_pick = question
-                for turn in st.session_state["mastishka_chat"]:
+                for idx, turn in enumerate(st.session_state["mastishka_chat"]):
                     with st.chat_message(turn["role"]):
                         st.markdown(turn["content"])
+                        _render_mastishka_turn_meta(idx, turn)
                         facts = turn.get("retrieved_facts", [])
                         if facts:
                             with st.expander("Retrieved knowledge sources"):
@@ -2658,9 +2686,10 @@ def page_mastishka() -> None:
             if col.button(question, use_container_width=True, key=f"quick_{question}"):
                 quick_pick = question
         _card_end()
-        for turn in st.session_state["mastishka_chat"]:
+        for idx, turn in enumerate(st.session_state["mastishka_chat"]):
             with st.chat_message(turn["role"]):
                 st.markdown(turn["content"])
+                _render_mastishka_turn_meta(idx, turn)
                 facts = turn.get("retrieved_facts", [])
                 if facts:
                     with st.expander("📚 Retrieved Knowledge Sources"):
@@ -2695,6 +2724,7 @@ def page_mastishka() -> None:
                 else st.session_state.get("last_scan_result")
             ),
             allow_online=allow_online,
+            mode="doctor" if doctor_layout else "patient",
         )
 
         reply_text = res_dict["answer"]
@@ -2711,6 +2741,7 @@ def page_mastishka() -> None:
         st.session_state["mastishka_chat"].append({
             "role": "assistant",
             "content": reply_text,
+            "source": source,
             "retrieved_facts": res_dict.get("retrieved_facts", []),
         })
         st.rerun()

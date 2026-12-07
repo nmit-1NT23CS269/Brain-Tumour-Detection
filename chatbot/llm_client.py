@@ -118,7 +118,7 @@ class LLMClient:
         data = {
             "model": self.model,
             "messages": payload_messages,
-            "temperature": 0.3,
+            "temperature": 0.15,
         }
 
         req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"), headers=headers, method="POST")
@@ -138,7 +138,7 @@ class LLMClient:
         data = {
             "system_instruction": {"parts": [{"text": system}]},
             "contents": contents,
-            "generationConfig": {"temperature": 0.3},
+            "generationConfig": {"temperature": 0.15},
         }
 
         req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"), headers=headers, method="POST")
@@ -158,7 +158,7 @@ class LLMClient:
             "system": system,
             "messages": messages,
             "max_tokens": 1000,
-            "temperature": 0.3,
+            "temperature": 0.15,
         }
 
         req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"), headers=headers, method="POST")
@@ -174,6 +174,7 @@ class LLMClient:
             "model": self.model,
             "messages": payload_messages,
             "stream": False,
+            "options": {"temperature": 0.15},
         }
 
         req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"), headers=headers, method="POST")
