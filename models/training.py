@@ -41,6 +41,7 @@ LOGGER = configure_logging(__name__)
 @dataclass
 class TrainingConfig:
     dataset_zip: str | None = None
+    dataset_dir: str | None = None
     stage1_epochs: int = 6
     stage2_epochs: int = 10
     batch_size: int = 32
@@ -86,16 +87,25 @@ def _build_generators(model_name: str, batch_size: int):
     return train_gen, val_gen, test_gen
 
 
-def _prepare_splits_from_archive() -> None:
+def _prepare_splits_from_archive(dataset_dir: str | None = None) -> None:
     """Create 80/20 train/val splits from Training folder and keep Testing intact."""
     from sklearn.model_selection import train_test_split
 
-    raw_training_dir = Path("data/raw/archive/Training")
-    raw_testing_dir = Path("data/raw/archive/Testing")
-
-    if not raw_training_dir.exists() or not raw_testing_dir.exists():
-        LOGGER.warning("Dataset raw directories missing at data/raw/archive.")
+    candidates = [
+        Path(dataset_dir) if dataset_dir else None,
+        Path("data/raw/archive"),
+        Path("test_images/mridata"),
+    ]
+    dataset_root = next(
+        (p for p in candidates if p is not None and (p / "Training").exists() and (p / "Testing").exists()),
+        None,
+    )
+    if dataset_root is None:
+        LOGGER.warning("Dataset raw directories missing at data/raw/archive and test_images/mridata.")
         return
+
+    raw_training_dir = dataset_root / "Training"
+    raw_testing_dir = dataset_root / "Testing"
 
     split_train = Path("data/splits/train")
     split_val = Path("data/splits/val")
@@ -180,13 +190,15 @@ def _build_callbacks(model_name: str, patience: int):
 
 
 def train_all_models(config: TrainingConfig) -> dict:
-    """Train all supported backbones using 2-stage transfer learning and select the best model."""
+    """Train all supported backbones using 2-stage transfer learning and select the best model by validation."""
     ensure_project_dirs()
     save_class_names_json(MODEL_EXPORT_DIR)
-    _prepare_splits_from_archive()
+    _prepare_splits_from_archive(config.dataset_dir)
 
     leaderboard: list[dict] = []
     best_run: dict | None = None
+    best_model_obj = None
+    best_test_gen = None
 
     for model_name in MODEL_SPECS:
         LOGGER.info("=========================================")
@@ -229,11 +241,12 @@ def train_all_models(config: TrainingConfig) -> dict:
         for key in history_s1.history:
             combined_history[key] = history_s1.history[key] + history_s2.history.get(key, [])
 
-        # Evaluate on Testing set
-        probabilities = model.predict(test_gen, verbose=0)
-        y_pred = probabilities.argmax(axis=1)
-        y_true = test_gen.classes
-        metrics = evaluate_predictions(y_true, y_pred, CLASS_NAMES)
+        # Evaluate on Validation set ONLY for model selection (no Testing leakage)
+        val_probs = model.predict(val_gen, verbose=0)
+        val_pred = val_probs.argmax(axis=1)
+        val_true = val_gen.classes
+        metrics = evaluate_predictions(val_true, val_pred, CLASS_NAMES)
+        metrics["split"] = "validation"
         metrics["model_name"] = model_name
         metrics["history"] = combined_history
 
@@ -242,16 +255,27 @@ def train_all_models(config: TrainingConfig) -> dict:
         metrics["model_path"] = str(model_export_path)
         metrics["plots"] = save_training_history(combined_history, model_name.lower())
         metrics["confusion_matrix_path"] = save_confusion_matrix(
-            metrics, CLASS_NAMES, PLOTS_DIR / f"{model_name.lower()}_confusion_matrix.png"
+            metrics, CLASS_NAMES, PLOTS_DIR / f"{model_name.lower()}_val_confusion_matrix.png"
         )
-        metrics_path = Path("logs") / f"{model_name.lower()}_metrics.json"
+        metrics_path = Path("logs") / f"{model_name.lower()}_val_metrics.json"
         persist_metrics(metrics, metrics_path)
         leaderboard.append(metrics)
 
         if best_run is None or metrics["f1_score"] > best_run["f1_score"]:
             best_run = metrics
+            best_model_obj = model
+            best_test_gen = test_gen
 
-    assert best_run is not None
+    assert best_run is not None and best_model_obj is not None and best_test_gen is not None
+    # Single final evaluation on Testing set for the validation-selected model
+    test_probs = best_model_obj.predict(best_test_gen, verbose=0)
+    test_pred = test_probs.argmax(axis=1)
+    test_metrics = evaluate_predictions(best_test_gen.classes, test_pred, CLASS_NAMES)
+    test_metrics["split"] = "testing"
+    test_metrics["model_name"] = best_run["model_name"]
+    save_confusion_matrix(test_metrics, CLASS_NAMES, PLOTS_DIR / "eval_confusion_matrix.png")
+    persist_metrics(test_metrics, Path("logs") / "final_test_metrics.json")
+
     best_alias_path = MODEL_EXPORT_DIR / "best_model.keras"
     shutil.copy2(best_run["model_path"], best_alias_path)
     best_run["model_path"] = str(best_alias_path)
@@ -260,10 +284,12 @@ def train_all_models(config: TrainingConfig) -> dict:
         "model_name": best_run["model_name"],
         "model_version": "2.0.0",
         "model_path": str(best_alias_path),
-        "accuracy": best_run["accuracy"],
-        "precision": best_run["precision"],
-        "recall": best_run["recall"],
-        "f1_score": best_run["f1_score"],
+        "val_accuracy": best_run["accuracy"],
+        "val_f1_score": best_run["f1_score"],
+        "accuracy": test_metrics["accuracy"],
+        "precision": test_metrics["precision"],
+        "recall": test_metrics["recall"],
+        "f1_score": test_metrics["f1_score"],
     }
     Path(MODEL_EXPORT_DIR / "model_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
