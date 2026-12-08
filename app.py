@@ -8,6 +8,7 @@ import io
 import json
 import logging
 import os
+import uuid
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -337,6 +338,7 @@ def render_sidebar() -> None:
                 "User Management": ("admin_user_management", "patients"),
                 "System Metrics": ("admin_system_metrics", "reports"),
                 "Audit Logs": ("audit_logs", "history"),
+                "Mastishka AI": ("mastishka", "brain"),
                 "Profile": ("profile", "profile"),
             }
             st.session_state.setdefault("page", "admin_dashboard")
@@ -578,9 +580,14 @@ def render_sidebar() -> None:
             st.rerun()
 
 
-def page_home() -> None:
+@st.cache_data(show_spinner=False)
+def _get_brain_illustration_b64() -> str:
     brain_path = Path(__file__).parent / "frontend" / "brain_illustration.png"
-    brain_image = base64.b64encode(brain_path.read_bytes()).decode("ascii")
+    return base64.b64encode(brain_path.read_bytes()).decode("ascii")
+
+
+def page_home() -> None:
+    brain_image = _get_brain_illustration_b64()
     st.markdown(
         """
         <style>
@@ -914,8 +921,7 @@ def page_home() -> None:
 
 
 def _render_auth_frame(eyebrow: str, heading: str, description: str):
-    brain_path = Path(__file__).parent / "frontend" / "brain_illustration.png"
-    brain_image = base64.b64encode(brain_path.read_bytes()).decode("ascii")
+    brain_image = _get_brain_illustration_b64()
     st.markdown(
         """
         <style>
@@ -956,23 +962,6 @@ def _render_auth_frame(eyebrow: str, heading: str, description: str):
         .auth-content h2 {font-size:30px;margin:0 0 6px;color:#193d45 !important;}
         .auth-content-intro {color:rgba(25,61,69,.74);font-size:16px;margin:0 0 22px;}
         body:has(.auth-page) [data-testid="stWidgetLabel"] p {font-size:15px;color:#193d45;font-weight:600;}
-        body:has(.auth-page) [data-testid="stTextInput"] div[data-baseweb="input"] {
-          min-height:48px;background:#161b22 !important;border:1px solid rgba(17,124,118,.72) !important;
-          border-radius:10px !important;box-shadow:none !important;
-        }
-        body:has(.auth-page) [data-testid="stTextInput"] input {
-          min-height:48px;border:0 !important;border-radius:0 !important;box-shadow:none !important;
-          background:transparent !important;color:#fff !important;font-size:15px;
-          -webkit-text-fill-color:#fff !important;color-scheme:dark;
-        }
-        body:has(.auth-page) [data-testid="stTextInput"] input::placeholder {color:rgba(255,255,255,.72) !important;opacity:1;}
-        body:has(.auth-page) [data-testid="stTextInput"] div[data-baseweb="input"]:focus-within {
-          border-color:#117c76 !important;box-shadow:0 0 0 3px rgba(17,124,118,.13) !important;
-        }
-        body:has(.auth-page) [data-testid="stTextInput"] div[data-baseweb="input"] button {
-          background:transparent !important;color:#fff !important;
-          border:0 !important;box-shadow:none !important;
-        }
         body:has(.auth-page) [data-testid="InputInstructions"] {display:none !important;}
         body:has(.auth-page) [data-testid="stFormSubmitButton"] button {
           min-height:48px;border:0;border-radius:10px;background:#117c76;color:#fff;
@@ -2357,6 +2346,10 @@ def _render_mastishka_turn_meta(turn_idx: int, turn: dict) -> None:
             for s in sources
         )
         st.markdown(chips, unsafe_allow_html=True)
+    if turn.get("error") and turn.get("retry_for"):
+        if st.button("Try again", key=f"retry_{turn.get('id', turn_idx)}"):
+            st.session_state["mastishka_pending_question"] = turn["retry_for"]
+            st.rerun()
     if turn.get("role") == "assistant" and turn_idx > 0:
         fb_store = st.session_state.setdefault("mastishka_feedback", {})
         current_fb = fb_store.get(turn_idx)
@@ -2369,7 +2362,61 @@ def _render_mastishka_turn_meta(turn_idx: int, turn: dict) -> None:
             st.rerun()
 
 
+def _handle_mastishka_message(
+    incoming: str,
+    *,
+    chat: list[dict],
+    scan_context: dict | None,
+    allow_online: bool,
+    mode: str,
+) -> None:
+    """Append exactly one user/assistant pair for a typed or chip message."""
+    incoming = (incoming or "").strip()
+    if not incoming or st.session_state.get("mastishka_in_flight"):
+        return
+    message_id = str(uuid.uuid4())
+    if any(turn.get("id") == message_id for turn in chat):
+        return
+    st.session_state["mastishka_in_flight"] = True
+    chat.append({"id": message_id, "role": "user", "content": incoming, "retrieved_facts": []})
+    try:
+        try:
+            result = mastishka_response_dict(
+                message=incoming,
+                chat_history=chat,
+                scan_result=scan_context,
+                allow_online=allow_online,
+                mode=mode,
+            )
+            answer = (result.get("answer") or "").strip()
+            if not answer:
+                raise RuntimeError("The assistant returned an empty answer.")
+            assistant = {
+                "id": f"{message_id}:assistant",
+                "role": "assistant",
+                "content": answer,
+                "source": result.get("source"),
+                "retrieved_facts": result.get("retrieved_facts", []),
+            }
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Mastishka response failed")
+            assistant = {
+                "id": f"{message_id}:assistant",
+                "role": "assistant",
+                "content": f"I couldn't complete that response. Error: {exc}\n\nPlease try again.",
+                "error": True,
+                "retry_for": incoming,
+                "retrieved_facts": [],
+            }
+        if not any(turn.get("id") == assistant["id"] for turn in chat):
+            chat.append(assistant)
+    finally:
+        st.session_state["mastishka_in_flight"] = False
+
+
 def page_mastishka() -> None:
+    # Consume one-shot navigation events at the start of the rerun.
+    pending_question = st.session_state.pop("mastishka_pending_question", None)
     scan_context = None
     chat_context_id = f"user:{current_user_id()}"
     selected_patient = None
@@ -2394,6 +2441,15 @@ def page_mastishka() -> None:
         )
     else:
         _hero("🧠 Mastishka Assistant", "Conversational AI Medical Assistant & NeuroScan Knowledge Base")
+
+    prev_page = st.session_state.get("prev_page")
+    if prev_page and prev_page not in {"mastishka", "doctor_pending_mastishka"}:
+        if st.button("← Return to previous page", key="mastishka_return_prev"):
+            st.session_state["page"] = prev_page
+            st.rerun()
+
+    if not get_llm_client().is_available():
+        st.info("Local language model not running; answers are limited to the knowledge base.")
 
     if doctor_layout:
         context_column, conversation_column = st.columns([0.85, 2.15], gap="medium")
@@ -2576,7 +2632,7 @@ def page_mastishka() -> None:
                 "content": (
                     "Hi, I'm **Mastishka** 🧠 — your NeuroScan AI assistant. Ask me anything about "
                     "brain tumors, MRI scans, symptoms, treatments, or your latest scan result. "
-                    "I combine knowledge from NCI & NINDS datasets with conversational AI."
+                    "I answer from the app's educational knowledge base and your scan data. I'm not a doctor."
                 ),
                 "retrieved_facts": [],
             }
@@ -2676,7 +2732,7 @@ def page_mastishka() -> None:
                         use_container_width=True,
                     )
                 st.caption(
-                    "AI explanations can be incomplete or incorrect. No diagnosis or emergency guidance is provided."
+                    "Educational assistant, not a doctor. In an emergency call 112 or go to the nearest emergency room."
                 )
     else:
         _card_start()
@@ -2704,46 +2760,21 @@ def page_mastishka() -> None:
 
     if not doctor_layout and not patient_layout:
         user_message = st.chat_input("Ask Mastishka a question...")
-    pending_question = st.session_state.pop("mastishka_pending_question", None)
     workspace_layout = doctor_layout or patient_layout
-    incoming = quick_pick or (
+    submitted_message = (
         user_message if send_message or not workspace_layout else None
-    ) or pending_question
+    )
+    # A rerun can expose more than one widget event; one shared handler gets one event only.
+    incoming = pending_question or quick_pick or submitted_message
 
     if incoming:
-        # Append user message
-        st.session_state["mastishka_chat"].append({"role": "user", "content": incoming, "retrieved_facts": []})
-
-        # Process with RAG & conversation history
-        res_dict = mastishka_response_dict(
-            message=incoming,
-            chat_history=st.session_state["mastishka_chat"],
-            scan_result=(
-                scan_context
-                if workspace_layout
-                else st.session_state.get("last_scan_result")
-            ),
+        _handle_mastishka_message(
+            incoming,
+            chat=st.session_state["mastishka_chat"],
+            scan_context=(scan_context if workspace_layout else st.session_state.get("last_scan_result")),
             allow_online=allow_online,
             mode="doctor" if doctor_layout else "patient",
         )
-
-        reply_text = res_dict["answer"]
-        category = res_dict.get("category")
-        source = res_dict.get("source")
-
-        # Format disclaimers & sources
-        if category in {"Treatment", "Prognosis", "Symptoms", "Medical Guidance", "Risk Factors"} and "Disclaimer:" not in reply_text:
-            reply_text += "\n\n*Disclaimer: This information is for educational purposes only and is not a substitute for professional medical advice, diagnosis, or treatment.*"
-
-        if source in {"NCI", "NINDS", "NCI, NINDS"} and "Sources:" not in reply_text and "Source:" not in reply_text:
-            reply_text += f"\n\n*Sources: {source}*"
-
-        st.session_state["mastishka_chat"].append({
-            "role": "assistant",
-            "content": reply_text,
-            "source": source,
-            "retrieved_facts": res_dict.get("retrieved_facts", []),
-        })
         st.rerun()
 
     if not workspace_layout and st.button("Clear conversation"):
@@ -2858,6 +2889,11 @@ def page_doctor_pending_profile() -> None:
 
 def page_doctor_pending_mastishka() -> None:
     _pending_doctor_header("Mastishka AI", "Mastishka AI", "Your AI assistant for learning and getting started.")
+    prev_page = st.session_state.get("prev_page")
+    if prev_page and prev_page not in {"mastishka", "doctor_pending_mastishka"}:
+        if st.button("← Return to previous page", key="pending_mastishka_return_prev"):
+            st.session_state["page"] = prev_page
+            st.rerun()
     st.markdown(
         '<div class="pending-banner">Pending account · General guidance only. Patient data and clinical tools unlock after approval.</div>',
         unsafe_allow_html=True,
@@ -5290,10 +5326,21 @@ def main() -> None:
         inject_admin_workspace_theme()
     elif is_patient() and current_user_status() == "active":
         inject_patient_workspace_theme()
-    elif page not in {"home", "login", "register", "forgot_password"}:
+    elif page != "home":
         inject_theme()
     if page not in {"home", "login", "register", "forgot_password", "accept_invitation"}:
         render_sidebar()
+    if is_logged_in() and page not in {"home", "login", "register", "forgot_password", "accept_invitation", "mastishka", "doctor_pending_mastishka"}:
+        _, ask_col = st.columns([0.78, 0.22])
+        with ask_col:
+            if st.button("Ask Assistant", key="global_ask_assistant", use_container_width=True):
+                st.session_state["prev_page"] = page
+                st.session_state["page"] = (
+                    "doctor_pending_mastishka"
+                    if is_doctor() and current_user_status() not in ("active", "approved")
+                    else "mastishka"
+                )
+                st.rerun()
     routes = {
         "home": page_home,
         "register": page_register,
@@ -5325,6 +5372,12 @@ def main() -> None:
         "audit_logs": page_audit_logs,
     }
     routes.get(page, page_home)()
+    if page != "home":
+        st.markdown(
+            '<footer class="ns-footer">NeuroScan AI · Educational &amp; research prototype only — '
+            'not clinically validated or intended for medical diagnosis.</footer>',
+            unsafe_allow_html=True,
+        )
 
 
 if __name__ == "__main__":

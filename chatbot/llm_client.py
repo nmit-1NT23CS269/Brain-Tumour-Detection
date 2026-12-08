@@ -17,6 +17,10 @@ from typing import Any, Generator
 
 logger = logging.getLogger(__name__)
 
+
+class OllamaModelNotReadyError(RuntimeError):
+    """Ollama is reachable, but the configured model is not available yet."""
+
 # PII Regex patterns for stripping sensitive patient info before LLM transmission
 PII_PATTERNS = [
     (re.compile(r"\bPAT-\d+\b", re.IGNORECASE), "[PATIENT_ID_REDACTED]"),
@@ -42,7 +46,7 @@ class LLMClient:
         self.provider = os.getenv("LLM_PROVIDER", "").strip().lower()
         self.api_key = os.getenv("LLM_API_KEY", "").strip()
         self.model = os.getenv("LLM_MODEL", "").strip()
-        self.timeout = int(os.getenv("LLM_TIMEOUT", "20"))
+        self.timeout = int(os.getenv("LLM_TIMEOUT", "90"))
 
         # Default model selection per provider if not specified
         if not self.model:
@@ -53,7 +57,7 @@ class LLMClient:
             elif self.provider == "anthropic":
                 self.model = "claude-3-haiku-20240307"
             elif self.provider == "ollama":
-                self.model = "llama3"
+                self.model = "llama3.2"
 
     def is_available(self) -> bool:
         """Return True if an LLM provider is configured."""
@@ -90,6 +94,12 @@ class LLMClient:
                 last_err = e
                 time.sleep(1)
 
+        if isinstance(last_err, OllamaModelNotReadyError):
+            raise last_err
+        if self.provider == "ollama" and isinstance(last_err, urllib.error.HTTPError) and last_err.code == 404:
+            raise OllamaModelNotReadyError(
+                f"Ollama model '{self.model}' was not found"
+            ) from last_err
         raise RuntimeError(f"LLM generation failed after 2 attempts: {last_err}")
 
     def generate_stream(
@@ -180,6 +190,8 @@ class LLMClient:
         req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"), headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=self.timeout) as response:
             res_data = json.loads(response.read().decode("utf-8"))
+            if res_data.get("error"):
+                raise OllamaModelNotReadyError(res_data["error"])
             return res_data["message"]["content"].strip()
 
 

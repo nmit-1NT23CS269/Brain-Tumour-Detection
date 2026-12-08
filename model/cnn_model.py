@@ -83,15 +83,27 @@ def load_model():
         )
 
     try:
-        import tensorflow as tf
+        import streamlit as st
 
-        LOGGER.info("Loading model from %s", model_path)
-        _CACHED_MODEL = tf.keras.models.load_model(model_path)
+        @st.cache_resource(show_spinner=False)
+        def _cached_keras_model(path_str: str):
+            import tensorflow as tf
+
+            LOGGER.info("Loading model from %s", path_str)
+            return tf.keras.models.load_model(path_str)
+
+        _CACHED_MODEL = _cached_keras_model(str(model_path))
     except Exception as exc:
-        LOGGER.exception("Failed to load trained MRI model from %s", model_path)
-        raise RuntimeError(
-            "The trained MRI classifier could not be loaded. Check the model artifact and server logs."
-        ) from exc
+        try:
+            import tensorflow as tf
+
+            LOGGER.info("Loading model from %s", model_path)
+            _CACHED_MODEL = tf.keras.models.load_model(model_path)
+        except Exception as inner_exc:
+            LOGGER.exception("Failed to load trained MRI model from %s", model_path)
+            raise RuntimeError(
+                "The trained MRI classifier could not be loaded. Check the model artifact and server logs."
+            ) from (inner_exc or exc)
 
     return _CACHED_MODEL
 

@@ -7,6 +7,7 @@ over questions, answers, and categories from knowledge_base.csv.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 from pathlib import Path
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RETRIEVAL_THRESHOLD = 0.25
 DATA_PATH = Path(__file__).parent / "data" / "knowledge_base.csv"
+APP_KB_PATH = Path(__file__).parent / "data" / "app_kb_entries.json"
 EMBEDDING_CACHE_PATH = Path(__file__).parent / "data" / "kb_embeddings.npz"
 EMBEDDING_MODEL_NAME = "all-MiniLM-L6-v2"
 
@@ -117,10 +119,33 @@ class KnowledgeRetriever:
         self.df = pd.read_csv(self.data_path)
         for col in ["question", "answer", "intent", "category", "source"]:
             self.df[col] = self.df[col].astype(str).str.strip()
+        self.df["variants"] = ""
 
-        # Build corpus combining question and answer for full-text index
+        # Merge structured app/educational KB entries if present
+        if APP_KB_PATH.exists():
+            try:
+                extra_entries = json.loads(APP_KB_PATH.read_text(encoding="utf-8"))
+                extra_rows = []
+                base_id = int(self.df["id"].max()) + 1 if len(self.df) else 1
+                for offset, item in enumerate(extra_entries):
+                    variants_txt = " ".join(item.get("question_variants", []))
+                    extra_rows.append({
+                        "id": base_id + offset,
+                        "question": str(item.get("question", "")).strip(),
+                        "answer": str(item.get("answer", "")).strip(),
+                        "intent": str(item.get("category", "app_help")).strip(),
+                        "category": str(item.get("category", "app_help")).strip(),
+                        "source": str(item.get("source_name", "NeuroScan AI Documentation")).strip(),
+                        "variants": variants_txt,
+                    })
+                if extra_rows:
+                    self.df = pd.concat([self.df, pd.DataFrame(extra_rows)], ignore_index=True)
+            except Exception as exc:
+                logger.warning("Could not load app_kb_entries.json: %s", exc)
+
+        # Build corpus combining question, variants, and answer for full-text index
         self.df["combined_text"] = (
-            self.df["question"] + " " + self.df["answer"] + " " + self.df["category"] + " " + self.df["intent"]
+            self.df["question"] + " " + self.df["variants"] + " " + self.df["answer"] + " " + self.df["category"] + " " + self.df["intent"]
         )
 
         # Build per-row keyword sets
@@ -270,5 +295,14 @@ def get_retriever() -> KnowledgeRetriever:
     """Return a cached lazy singleton instance of KnowledgeRetriever."""
     global _SINGLETON_RETRIEVER
     if _SINGLETON_RETRIEVER is None:
-        _SINGLETON_RETRIEVER = KnowledgeRetriever()
+        try:
+            import streamlit as st
+
+            @st.cache_resource(show_spinner=False)
+            def _cached_retriever() -> KnowledgeRetriever:
+                return KnowledgeRetriever()
+
+            _SINGLETON_RETRIEVER = _cached_retriever()
+        except Exception:
+            _SINGLETON_RETRIEVER = KnowledgeRetriever()
     return _SINGLETON_RETRIEVER

@@ -15,11 +15,13 @@ import re
 from typing import Any
 
 from .knowledge_base import FALLBACK_RESPONSES, INTENTS, SUGGESTED_QUESTIONS
-from .llm_client import get_llm_client, sanitize_pii
+from .llm_client import OllamaModelNotReadyError, get_llm_client, sanitize_pii
 from .retriever import DEFAULT_RETRIEVAL_THRESHOLD, extract_keywords, get_retriever
 from utils.web_search import is_web_search_available, search_web
 
 logger = logging.getLogger(__name__)
+
+ASSISTANT_NAME = "Mastishka AI"
 
 _WORD_RE = re.compile(r"[a-zA-Z']+")
 
@@ -37,23 +39,49 @@ EMERGENCY_KEYWORDS = [
     "loss of consciousness",
     "lost consciousness",
     "losing consciousness",
+    "fainting",
+    "fainted",
     "unconscious",
     "can't speak",
     "cant speak",
     "cannot speak",
     "unable to speak",
+    "slurred speech",
+    "facial droop",
+    "one-sided weakness",
+    "one sided weakness",
+    "sudden weakness",
+    "sudden numbness",
+    "vision loss",
+    "confusion",
     "cannot move",
+]
+
+_SELF_HARM_KEYWORDS = [
     "suicidal",
     "suicidal thoughts",
     "thinking of suicide",
     "suicide right now",
+    "kill myself",
+    "end my life",
+    "self-harm",
+    "self harm",
 ]
 
 EMERGENCY_RESPONSE = (
     "🚨 **EMERGENCY MEDICAL NOTICE**: If you or someone nearby is experiencing urgent or severe "
-    "symptoms (such as a sudden severe headache, active seizure, loss of consciousness, "
-    "inability to speak, or suicidal thoughts), **please seek immediate emergency medical care** "
-    "(call 911 or your local emergency number, or go to the nearest emergency room immediately)."
+    "symptoms (such as a sudden severe headache, seizure, one-sided weakness or numbness, facial droop, "
+    "slurred speech, confusion, fainting, vision loss, or loss of consciousness), "
+    "**please seek immediate emergency medical care** (call **112** in India, **911**, or your local "
+    "emergency number, or go to the nearest emergency room immediately)."
+)
+
+SELF_HARM_RESPONSE = (
+    "🚨 **YOU ARE NOT ALONE — PLEASE REACH OUT FOR HELP NOW**: I care about your safety, and it is "
+    "important to talk to someone who can support you right away. Please call your local emergency number "
+    "(**112** in India, **911** in the US) or a crisis helpline (such as **Kiran 1800-599-0019** / "
+    "**Tele-MANAS 14416** in India, or **988** in the US), and reach out to a trusted family member, "
+    "friend, or healthcare professional immediately."
 )
 
 DIAGNOSE_QUERY_PATTERNS = [
@@ -127,9 +155,37 @@ SYSTEM_PROMPT = (
 )
 
 
+_UNSAFE_OUTPUT_PATTERNS = [
+    re.compile(r"\byou have\b", re.IGNORECASE),
+    re.compile(r"\byou do not have\b", re.IGNORECASE),
+    re.compile(r"\bthis is cancer\b", re.IGNORECASE),
+    re.compile(r"\b\d+\s*(?:mg|ml|mcg)\b", re.IGNORECASE),
+    re.compile(r"\bchance(?:s)? (?:of|that) (?:a )?(?:correct )?diagnosis\b", re.IGNORECASE),
+]
+
+EDUCATIONAL_CLOSING = (
+    "I'm an educational assistant, not a doctor. Please review this with a qualified clinician."
+)
+
+
+def _apply_safety_filter(text: str, append_closing: bool = False) -> str:
+    """Block diagnostic/dosage claims in generated text and optionally append educational closing."""
+    for pat in _UNSAFE_OUTPUT_PATTERNS:
+        if pat.search(text):
+            return DIAGNOSE_DISCLAIMER_RESPONSE
+    if append_closing and EDUCATIONAL_CLOSING not in text:
+        return f"{text}\n\n{EDUCATIONAL_CLOSING}"
+    return text
+
+
 def _is_result_query(user_text: str) -> bool:
     lowered = user_text.lower()
     return any(phrase in lowered for phrase in _RESULT_QUERY_PATTERNS)
+
+
+def _is_self_harm_query(user_text: str) -> bool:
+    lowered = user_text.lower()
+    return any(kw in lowered for kw in _SELF_HARM_KEYWORDS)
 
 
 def _is_emergency_query(user_text: str) -> bool:
@@ -205,7 +261,7 @@ def _rewrite_followup_query(message: str, chat_history: list[dict[str, str]] | N
         return message
     recent_user_turns = [
         sanitize_pii(m.get("content", "")).strip()
-        for m in chat_history[-3:]
+        for m in chat_history[-4:]
         if m.get("role") == "user" and m.get("content")
     ]
     if not recent_user_turns:
@@ -232,6 +288,7 @@ def get_response_dict(
     threshold: float = DEFAULT_RETRIEVAL_THRESHOLD,
     allow_online: bool = True,
     mode: str = "patient",
+    user_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Process user message and return structured response dictionary with RAG metadata."""
     message = (message or "").strip()
@@ -247,7 +304,18 @@ def get_response_dict(
             "suggested_questions": SUGGESTED_QUESTIONS[:3],
         }
 
-    # 1. Emergency Medical Safety Check
+    # 1. Emergency & Self-Harm Medical Safety Check
+    if _is_self_harm_query(message):
+        return {
+            "answer": SELF_HARM_RESPONSE,
+            "intent": "emergency",
+            "category": "Emergency",
+            "source": "Safety Protocol",
+            "confidence": 1.0,
+            "retrieved_facts": [],
+            "suggested_questions": [],
+        }
+
     if _is_emergency_query(message):
         return {
             "answer": EMERGENCY_RESPONSE,
@@ -381,17 +449,20 @@ def get_response_dict(
                 # Honest "I don't know" fallback when neither local KB nor web search has relevant context
                 raise ValueError("Below relevance threshold with no web sources")
 
-            # Pass last 6 conversation turns
+            # Pass last 8 conversation turns
             history_turns = []
             if chat_history:
-                for turn in chat_history[-6:]:
+                for turn in chat_history[-8:]:
                     history_turns.append({
                         "role": turn["role"],
                         "content": sanitize_pii(turn["content"]),
                     })
             history_turns.append({"role": "user", "content": sanitize_pii(message)})
 
-            llm_response = llm_client.generate(augmented_system, history_turns)
+            llm_response = _apply_safety_filter(
+                llm_client.generate(augmented_system, history_turns),
+                append_closing=True,
+            )
             if web_sources:
                 citations = "\n".join(
                     "- [{}]({})".format(
@@ -422,17 +493,23 @@ def get_response_dict(
         except Exception as e:
             if "Below relevance threshold" not in str(e):
                 logger.warning("LLM generation failed; falling back to local retrieval: %s", e)
-                online_llm_warning = True
+                online_llm_warning = (
+                    "Local language model is not ready. Run: ollama pull llama3.2"
+                    if isinstance(e, OllamaModelNotReadyError)
+                    else True
+                )
 
     # 6. Offline Fallback Mode
     if retrieved_facts and top_score >= threshold:
         best_fact = retrieved_facts[0]
-        answer_text = best_fact["answer"]
+        answer_text = _apply_safety_filter(best_fact["answer"], append_closing=True)
         if online_llm_warning:
             answer_text = (
                 f"{answer_text}\n\n*Online AI was unavailable; this answer uses the local "
                 "knowledge base.*"
             )
+            if isinstance(online_llm_warning, str):
+                answer_text += f"\n\n**{online_llm_warning}**"
 
         return {
             "answer": answer_text,
@@ -452,6 +529,8 @@ def get_response_dict(
     )
     if online_llm_warning:
         fallback_text += "\n\n*Online AI was unavailable; this is the local fallback response.*"
+        if isinstance(online_llm_warning, str):
+            fallback_text += f"\n\n**{online_llm_warning}**"
     return {
         "answer": fallback_text,
         "intent": "fallback",
