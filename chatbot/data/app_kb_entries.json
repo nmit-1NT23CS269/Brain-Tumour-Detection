@@ -1,0 +1,422 @@
+[
+  {
+    "id": "kb_app_01",
+    "category": "app_results",
+    "audience": "patient",
+    "question": "What does Grad-CAM show in NeuroScan AI?",
+    "question_variants": [
+      "What is Grad-CAM?",
+      "What does the heatmap mean?",
+      "Is Grad-CAM showing the exact tumor boundary?",
+      "How should I read the Grad-CAM overlay?"
+    ],
+    "answer": "In NeuroScan AI, Grad-CAM generates a visual heatmap showing which regions of the uploaded 2D MRI image contributed most strongly to the model's selected class score. It highlights areas of model attention, not a precise anatomical tumor boundary or clinical measurement. Attention maps can sometimes focus on image borders, contrast artifacts, or surrounding tissue, so they should never be treated as diagnostic proof. Always review the original MRI scan and any visual overlays together with a qualified radiologist or neurologist.",
+    "tags": ["grad-cam", "heatmap", "explainability", "attention"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_02",
+    "category": "app_help",
+    "audience": "patient",
+    "question": "How do I upload an MRI scan in NeuroScan AI?",
+    "question_variants": [
+      "How do I upload a scan?",
+      "What image formats can I upload?",
+      "How to run MRI analysis in the app?",
+      "Can I upload a DICOM file?"
+    ],
+    "answer": "To analyze a scan, open the Upload MRI page from the workspace sidebar and choose a 2D JPG, JPEG, or PNG image up to 10 MB in size. DICOM and NIfTI volume files are not supported in this prototype. Before running inference, the app checks file size, image dimensions, contrast, and basic MRI-like properties, then resizes the image to 224 by 224 pixels. Select Analyze MRI to view the model's class scores, optional Grad-CAM attention map, and heuristic region highlight. Remember to remove identifying metadata before uploading.",
+    "tags": ["upload", "jpg", "png", "224x224", "analyze"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_03",
+    "category": "app_results",
+    "audience": "patient",
+    "question": "What does low confidence or uncertain mean?",
+    "question_variants": [
+      "Why is my scan marked uncertain?",
+      "What does confidence score mean?",
+      "Does 80 percent confidence mean 80 percent chance of tumor?",
+      "How is uncertainty calculated?"
+    ],
+    "answer": "Confidence in NeuroScan AI is the model's calibrated output score for the top predicted class on that single image. It is not the probability that a medical diagnosis is correct, nor is it the model's overall accuracy. The app flags a result as uncertain whenever the top calibrated score is below 70 percent or the gap between the top two class scores is smaller than 15 percentage points. An uncertain flag means the model could not clearly separate the patterns, so clinician review is especially important.",
+    "tags": ["confidence", "uncertain", "calibration", "score"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_04",
+    "category": "app_help",
+    "audience": "patient",
+    "question": "How do I download my PDF report?",
+    "question_variants": [
+      "Where can I get a PDF of my scan?",
+      "How to export my report?",
+      "Is the PDF report a signed medical report?",
+      "Where are my saved reports?"
+    ],
+    "answer": "After running an MRI analysis on the Upload MRI page, or by opening the Reports section in your workspace sidebar, you can select a saved scan and click the Download PDF button. The generated PDF summarizes the uploaded image, the model's four-class scores, any available visual overlays, and clinician notes if a verified doctor has added them. Please note that the automated PDF is an educational summary and is not a signed clinical radiology interpretation.",
+    "tags": ["pdf", "report", "download", "export"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_05",
+    "category": "app_results",
+    "audience": "patient",
+    "question": "What does segmentation or region highlight show?",
+    "question_variants": [
+      "What is the region highlight overlay?",
+      "Does segmentation measure my tumor size?",
+      "How does tumor segmentation work in NeuroScan AI?",
+      "Is the highlighted area exact?"
+    ],
+    "answer": "The region highlight in NeuroScan AI is a visual overlay produced either by an exported segmentation model when available or, by default, by a heuristic OpenCV thresholding and contour fallback. Any coverage percentage shown is only an approximate pixel-area heuristic on the 2D image and must not be interpreted as an exact tumor boundary or clinical volume measurement. Standard radiological measurements require full multi-slice MRI review by a qualified specialist.",
+    "tags": ["segmentation", "region", "highlight", "heuristic", "overlay"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_06",
+    "category": "app_limits",
+    "audience": "both",
+    "question": "What four classes does NeuroScan AI predict?",
+    "question_variants": [
+      "Which brain tumor types does the model classify?",
+      "What are the output categories of NeuroScan AI?",
+      "Can the model detect all brain diseases?",
+      "What does Normal mean in the model output?"
+    ],
+    "answer": "NeuroScan AI classifies a single 2D brain MRI image into four broad categories: Glioma, Meningioma, Pituitary, and Normal. Because the classifier is trained only on these four categories, it cannot identify other neurological conditions, stroke, infection, or rare tumor subtypes outside those labels. A Normal output only indicates that the model did not detect a pattern matching those three tumor classes on that specific 2D image, and it never replaces a radiologist's evaluation.",
+    "tags": ["classes", "glioma", "meningioma", "pituitary", "normal"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_07",
+    "category": "privacy",
+    "audience": "patient",
+    "question": "How do doctor connections, invitations, and privacy work?",
+    "question_variants": [
+      "Who can see my MRI scans?",
+      "How do I connect with a doctor?",
+      "How long do patient invitations last?",
+      "Is my data shared without consent?"
+    ],
+    "answer": "NeuroScan AI separates workspaces by role: patient, doctor, and administrator. Doctors can only view a patient's scans and reports after an active, consent-based care relationship is established. Patients can connect with verified doctors from the My Doctors page after confirming consent, or accept a doctor's invitation link, which expires after seven days. Before external online AI requests, the assistant strips emails, phone numbers, and patient IDs, though you should still avoid entering personally identifying details.",
+    "tags": ["privacy", "consent", "invitation", "doctor", "roles"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_med_01",
+    "category": "treatment_overview",
+    "audience": "both",
+    "question": "What is a craniotomy?",
+    "question_variants": [
+      "What happens during brain tumor surgery?",
+      "How does craniotomy work?",
+      "Why is craniotomy performed?",
+      "What is surgical resection for a brain tumor?"
+    ],
+    "answer": "A craniotomy is a neurosurgical procedure in which a surgeon temporarily removes a small section of the skull to access the brain. It is commonly used to remove as much of a brain tumor as safely possible, relieve pressure inside the skull, or obtain a tissue sample for pathology testing. After the procedure, the bone flap is typically secured back in place. Specific surgical risks, recovery timelines, and alternatives depend on the tumor's location and overall health, which a neurosurgeon explains in detail.",
+    "tags": ["craniotomy", "surgery", "neurosurgery", "treatment"],
+    "risk": "medium",
+    "source_name": "NeuroScan AI Educational Summary",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_med_02",
+    "category": "care_pathway",
+    "audience": "patient",
+    "question": "Which doctor should I see for a brain MRI or suspected tumor?",
+    "question_variants": [
+      "What specialist reviews brain MRI scans?",
+      "Should I see a neurologist or neurosurgeon?",
+      "What questions should I ask my doctor?",
+      "How do I prepare for a neurology consultation?"
+    ],
+    "answer": "Brain MRI scans are typically interpreted by a neuroradiologist or radiologist, and care is coordinated by a neurologist, neurosurgeon, or neuro-oncologist depending on the findings. For pituitary lesions, an endocrinologist is often involved as well. Helpful questions to bring to your appointment include asking what the official radiology report shows, whether additional MRI sequences with contrast are needed, what next diagnostic steps are recommended, and which warning symptoms should prompt urgent care.",
+    "tags": ["care_pathway", "doctor", "consultation", "specialist"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Educational Summary",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_med_03",
+    "category": "diagnosis_process",
+    "audience": "patient",
+    "question": "How is a brain tumor formally diagnosed?",
+    "question_variants": [
+      "Can an MRI alone confirm a tumor type?",
+      "What tests confirm a brain tumor diagnosis?",
+      "Why is pathology or biopsy needed?",
+      "How do doctors confirm glioma or meningioma?"
+    ],
+    "answer": "A formal brain tumor diagnosis requires a full clinical evaluation rather than a single image screening score. Doctors begin with a neurological examination and specialized multi-sequence MRI scans, often using intravenous contrast dye to show tissue detail. While imaging strongly guides what a lesion may be, a definitive diagnosis and tumor grade usually require examining tissue under a microscope through a biopsy or surgical resection performed by a neuropathologist.",
+    "tags": ["diagnosis", "biopsy", "mri", "pathology"],
+    "risk": "medium",
+    "source_name": "NeuroScan AI Educational Summary",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_08",
+    "category": "app_help",
+    "audience": "both",
+    "question": "How do I reset a forgotten password or change my password?",
+    "question_variants": [
+      "I forgot my password, how do I reset it?",
+      "How does password reset with OTP work?",
+      "How do I change my account password?",
+      "Where can I update my login password?"
+    ],
+    "answer": "If you forgot your password, select the Forgot Password option on the sign-in screen and enter your registered email address or username. NeuroScan AI generates a temporary one-time verification code so you can confirm your identity and set a new password. Once signed in, you can also update your password from your account profile or security settings by entering your current password and choosing a new one. Keep your verification codes private and never share them with anyone.",
+    "tags": ["password", "reset", "forgot", "otp", "change", "account"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_09",
+    "category": "app_help",
+    "audience": "both",
+    "question": "How do I book, view, or cancel an appointment?",
+    "question_variants": [
+      "How do I book an appointment with a doctor?",
+      "Where can I cancel or reschedule my appointment?",
+      "How do doctors see their upcoming appointments?",
+      "How do appointments work in NeuroScan AI?"
+    ],
+    "answer": "Patients can request or book an appointment from the Appointments section after connecting with a verified doctor. Choose an available date, time slot, and brief visit reason, then submit the request. Both patients and doctors can view upcoming, confirmed, or past appointments on their Appointments page. If your plans change, open the appointment entry and select the cancel option to update its status. Always confirm urgent medical scheduling directly with your clinic by phone.",
+    "tags": ["appointment", "book", "cancel", "schedule", "doctor", "visit"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_10",
+    "category": "app_help",
+    "audience": "patient",
+    "question": "Where can I view my past MRI scans and history?",
+    "question_variants": [
+      "How do I see my previous scan results?",
+      "Where is my MRI scan history stored?",
+      "Can I review older scans I uploaded?",
+      "How do I find a past scan?"
+    ],
+    "answer": "All MRI analyses you save from the Upload MRI page are stored in your personal workspace history. Open the My Scans or Reports section in the sidebar to browse previous uploads sorted by date. Selecting any saved entry lets you inspect its recorded class scores, uncertainty status, visual overlays, and any clinician notes added by a connected doctor. You can also download the saved PDF summary for any past scan at any time.",
+    "tags": ["history", "past", "scans", "previous", "saved", "reports"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_11",
+    "category": "app_help",
+    "audience": "both",
+    "question": "Why was my uploaded MRI image rejected or flagged for poor quality?",
+    "question_variants": [
+      "Why did the app reject my uploaded image?",
+      "What causes a poor quality MRI warning?",
+      "Why does it say not a valid brain MRI?",
+      "What image checks run before MRI analysis?"
+    ],
+    "answer": "Before running classification, NeuroScan AI checks that the uploaded file is a valid JPG or PNG image within the size limit, has sufficient resolution, is not blank or uniform, and matches basic grayscale and structural properties expected of a brain MRI slice. Non-MRI photos, heavily cropped screenshots, blurred exports, or corrupted files may be rejected or flagged as poor quality. Try exporting a clear, unedited axial or coronal MRI slice in PNG or JPG format.",
+    "tags": ["upload", "rejected", "quality", "poor", "validation", "mri"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_12",
+    "category": "app_help",
+    "audience": "doctor",
+    "question": "How does doctor verification and the pending doctor workspace work?",
+    "question_variants": [
+      "Why is my doctor account pending approval?",
+      "What can a pending doctor access in NeuroScan AI?",
+      "How does an admin verify a doctor account?",
+      "Why can I not see patient workspaces yet?"
+    ],
+    "answer": "New doctor registrations start in a pending verification state to protect patient privacy. While pending, a doctor can view their verification status and ask the educational assistant general questions, but cannot access patient records, invitations, or clinical notes. An administrator reviews the submitted credentials and approves or rejects the account from the admin panel. Once approved, signing in unlocks the full clinician workspace, including patient management, scan review, and appointment tools.",
+    "tags": ["doctor", "pending", "verification", "approval", "admin", "access"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_13",
+    "category": "app_help",
+    "audience": "doctor",
+    "question": "How does a doctor add, invite, or register a patient?",
+    "question_variants": [
+      "How can a doctor invite an existing patient?",
+      "How do I register a new patient from the doctor workspace?",
+      "How do doctor-patient invitations work?",
+      "How do I connect with a patient as a verified doctor?"
+    ],
+    "answer": "Verified doctors can connect with patients from the Patients or Invitations section of the clinician workspace. To link an existing patient account, send an invitation using the patient's email address; the patient can accept the link from their workspace before it expires. If a patient does not have an account yet, a verified doctor can also register a new patient profile with consent, after which the patient signs in and manages their own scans.",
+    "tags": ["doctor", "invite", "register", "patient", "existing", "add"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_14",
+    "category": "app_help",
+    "audience": "doctor",
+    "question": "How do doctors add clinical notes and export scan data to CSV?",
+    "question_variants": [
+      "Where can a doctor write clinical notes on a scan?",
+      "How do I export patient scan records as CSV?",
+      "Can clinicians attach review notes to a report?",
+      "How do I download CSV data from the clinician workspace?"
+    ],
+    "answer": "Verified doctors can open a connected patient's scan in the clinician workspace and enter structured clinical review notes alongside the model output. Saved notes appear on the scan record and are included when generating the PDF summary for that case. For audit or cohort review, clinicians and administrators can also use the CSV export option in the workspace to download tabular summaries of authorized scan records without raw image binaries.",
+    "tags": ["clinical", "notes", "csv", "export", "doctor", "review"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_15",
+    "category": "app_limits",
+    "audience": "both",
+    "question": "How does NeuroScan AI preprocess images, calibrate scores, and use the Training Hub?",
+    "question_variants": [
+      "What preprocessing does the CNN model perform on an MRI?",
+      "What is temperature scaling or score calibration?",
+      "What is the Training Hub in NeuroScan AI?",
+      "How does the model normalize uploaded MRI images?"
+    ],
+    "answer": "During inference, NeuroScan AI converts the uploaded image to standard RGB format, resizes it to 224 by 224 pixels, and applies the same normalization used during training before passing it through the convolutional neural network. Output logits can be adjusted with saved temperature scaling calibration so displayed confidence scores better reflect empirical certainty. Administrators can inspect dataset splits, evaluation metrics, and model training workflows inside the Training Hub.",
+    "tags": ["cnn", "preprocessing", "calibration", "temperature", "training", "hub"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_app_16",
+    "category": "app_limits",
+    "audience": "both",
+    "question": "What are the limitations of analyzing a single 2D MRI slice?",
+    "question_variants": [
+      "Why is a 2D single slice MRI limited?",
+      "Does NeuroScan AI use full 3D MRI volumes?",
+      "Why do radiologists need multiple MRI slices and sequences?",
+      "Can one 2D image miss a brain lesion?"
+    ],
+    "answer": "NeuroScan AI evaluates only a single static 2D image slice at a time rather than a full 3D MRI volume. A lesion visible on neighboring slices, subtle signal changes across T1, T2, FLAIR, or contrast-enhanced sequences, and three-dimensional anatomy cannot be assessed from one slice alone. For this reason, a single-slice classification or Normal score can never rule out disease, and clinical care always relies on complete multi-sequence MRI series.",
+    "tags": ["2d", "slice", "limitations", "3d", "volume", "sequences"],
+    "risk": "low",
+    "source_name": "NeuroScan AI Documentation",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_med_04",
+    "category": "treatment_overview",
+    "audience": "both",
+    "question": "What is stereotactic radiosurgery for brain tumors?",
+    "question_variants": [
+      "How does stereotactic radiosurgery work?",
+      "Is radiosurgery actual open brain surgery?",
+      "What is Gamma Knife or targeted radiation?",
+      "When is stereotactic radiosurgery used?"
+    ],
+    "answer": "Despite its name, stereotactic radiosurgery is a non-invasive radiation therapy technique rather than an open surgical incision. It delivers highly focused beams of radiation from multiple angles to target a well-defined brain lesion while minimizing exposure to surrounding healthy brain tissue. Specialists may consider it for certain small tumors, residual tissue after surgery, or lesions in hard-to-reach areas. A radiation oncologist and neurosurgeon determine whether it is appropriate.",
+    "tags": ["stereotactic", "radiosurgery", "radiation", "treatment", "gamma"],
+    "risk": "medium",
+    "source_name": "NeuroScan AI Educational Summary",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  },
+  {
+    "id": "kb_med_05",
+    "category": "treatment_overview",
+    "audience": "both",
+    "question": "What is the role of corticosteroids in brain tumor care?",
+    "question_variants": [
+      "Why are steroids given to brain tumor patients?",
+      "What do corticosteroids do for brain swelling?",
+      "How does dexamethasone help with cerebral edema?",
+      "Do steroids shrink the brain tumor itself?"
+    ],
+    "answer": "Corticosteroids are anti-inflammatory medications sometimes prescribed by doctors to reduce swelling, known as cerebral edema, around a brain tumor. By easing pressure inside the skull, they can temporarily relieve symptoms such as headaches, nausea, or focal weakness while a care plan is being arranged. Corticosteroids generally manage swelling rather than curing or permanently removing the tumor, and because they carry side effects, any medication plan must be supervised by a physician.",
+    "tags": ["corticosteroids", "steroids", "swelling", "edema", "dexamethasone", "treatment"],
+    "risk": "medium",
+    "source_name": "NeuroScan AI Educational Summary",
+    "source_url": "",
+    "source_verified": false,
+    "last_reviewed": "unreviewed",
+    "reviewed_by": "unreviewed"
+  }
+]

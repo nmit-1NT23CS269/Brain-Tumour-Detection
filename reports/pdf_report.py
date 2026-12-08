@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from datetime import datetime
+from xml.sax.saxutils import escape
 from typing import Optional
 
 import numpy as np
@@ -78,6 +79,9 @@ def generate_pdf_report(
     recommendations: list[str] | None = None,
     model_name: str | None = None,
     quality_label: str | None = None,
+    clinical_notes: list[dict] | None = None,
+    ai_sources: list[dict[str, str]] | None = None,
+    research_status: str | None = None,
 ) -> bytes:
     """Generate an expanded PDF report with images and AI interpretation."""
     styles = _styles()
@@ -118,11 +122,41 @@ def generate_pdf_report(
     story.extend([_table(prob_rows, [7 * cm, 9.5 * cm]), Spacer(1, 0.35 * cm)])
 
     story.append(Paragraph("Clinical Interpretation", styles["section"]))
-    story.append(Paragraph(class_info.get("description", ""), styles["body"]))
+    description = escape(str(class_info.get("description", ""))).replace("\n", "<br/>")
+    story.append(Paragraph(description, styles["body"]))
     if ai_summary:
         story.append(Spacer(1, 0.15 * cm))
-        story.append(Paragraph(ai_summary, styles["body"]))
+        safe_summary = escape(str(ai_summary)).replace("\n", "<br/>")
+        story.append(Paragraph(safe_summary, styles["body"]))
+    if research_status:
+        story.append(Spacer(1, 0.1 * cm))
+        story.append(Paragraph(escape(research_status), styles["small"]))
+    if ai_sources:
+        story.append(Spacer(1, 0.15 * cm))
+        story.append(Paragraph("Online sources", styles["section"]))
+        for source in ai_sources:
+            title = escape(str(source.get("title") or "Source"))
+            url = escape(str(source.get("url") or ""))
+            if url:
+                story.append(Paragraph(f"<b>{title}</b><br/>{url}", styles["small"]))
     story.append(Spacer(1, 0.3 * cm))
+
+    if clinical_notes:
+        story.append(Paragraph("Clinician-documented review", styles["section"]))
+        for note in clinical_notes:
+            clinician = escape(str(note.get("doctor_name") or "Clinician"))
+            created_at = escape(str(note.get("created_at") or ""))
+            note_content = escape(str(note.get("note_content") or "")).replace("\n", "<br/>")
+            story.append(Paragraph(f"<b>{clinician}</b> {created_at}", styles["small"]))
+            if note_content:
+                story.append(Paragraph(note_content, styles["body"]))
+            recommendation = note.get("recommendation")
+            if recommendation:
+                safe_recommendation = escape(str(recommendation)).replace("\n", "<br/>")
+                story.append(
+                    Paragraph(f"<b>Clinician recommendation:</b> {safe_recommendation}", styles["body"])
+                )
+            story.append(Spacer(1, 0.15 * cm))
 
     story.append(Paragraph("MRI Visual Outputs", styles["section"]))
     image_row = [_numpy_to_rl_image(original_img, 5, 5), _numpy_to_rl_image(preprocessed_img, 5, 5)]
@@ -137,7 +171,7 @@ def generate_pdf_report(
 
     story.append(Paragraph("Recommendations", styles["section"]))
     for rec in recommendations or _default_recommendations(prediction):
-        story.append(Paragraph(f"• {rec}", styles["body"]))
+        story.append(Paragraph(escape(str(rec)).replace("\n", "<br/>"), styles["body"]))
     story.extend([Spacer(1, 0.25 * cm), HRFlowable(width="100%", thickness=1, color=GREY), Spacer(1, 0.2 * cm)])
     story.append(
         Paragraph(

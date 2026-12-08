@@ -6,14 +6,14 @@ import pandas as pd
 import pytest
 
 from chatbot.build_knowledge_base import build_knowledge_base
-from chatbot.llm_client import LLMClient, sanitize_pii
 from chatbot.mastishka import (
     get_response,
     get_response_dict,
+    sanitize_pii,
     EMERGENCY_RESPONSE,
     DIAGNOSE_DISCLAIMER_RESPONSE,
 )
-from chatbot.retriever import get_retriever
+from chatbot.retriever import KnowledgeRetriever, get_retriever
 
 DATA_PATH = Path(__file__).parent.parent / "chatbot" / "data" / "knowledge_base.csv"
 
@@ -112,42 +112,30 @@ def test_25_keyword_queries_top_3_retrieval_accuracy():
     assert accuracy >= 0.84, f"Expected 25 keyword queries accuracy >= 84%, got {accuracy * 100:.2f}%"
 
 
-def test_llm_path_mocked_with_pii_sanitization():
-    """Verify mock LLM provider path receives prompt with retrieved facts, chat history, and no PII."""
+def test_pii_sanitization_and_offline_retrieval():
+    """Verify sanitize_pii strips identifiers and offline retrieval answers cleanly."""
     pii_message = "Hi, I am patient PAT-000014 (email: patient.demo@example.com, phone: +1-555-0199). What is a glioma?"
-    history = [{"role": "user", "content": pii_message}]
+    cleaned = sanitize_pii(pii_message)
+    assert "PAT-000014" not in cleaned
+    assert "patient.demo@example.com" not in cleaned
+    assert "+1-555-0199" not in cleaned
+    assert "[PATIENT_ID_REDACTED]" in cleaned
+    assert "[EMAIL_REDACTED]" in cleaned
 
-    mock_client = MagicMock()
-    mock_client.is_available.return_value = True
-    mock_client.generate.return_value = "A glioma is a tumor of glial cells."
-
-    with patch("chatbot.mastishka.get_llm_client", return_value=mock_client):
-        res_dict = get_response_dict(pii_message, chat_history=history)
-
-        assert mock_client.generate.called
-        system_prompt, messages = mock_client.generate.call_args[0]
-
-        # Assert retrieved facts and system prompt present
-        assert "KNOWLEDGE FACTS:" in system_prompt
-        assert len(res_dict["retrieved_facts"]) > 0
-
-        # Assert PII was completely stripped from messages sent to LLM
-        sent_content = " ".join([m["content"] for m in messages])
-        assert "PAT-000014" not in sent_content
-        assert "patient.demo@example.com" not in sent_content
-        assert "+1-555-0199" not in sent_content
-        assert "[PATIENT_ID_REDACTED]" in sent_content or "[EMAIL_REDACTED]" in sent_content
+    res_dict = get_response_dict(pii_message)
+    assert res_dict["intent"] == "glioma_definition"
+    assert len(res_dict["retrieved_facts"]) > 0
+    assert "PAT-000014" not in res_dict["answer"]
 
 
-def test_fallback_path_without_api_key():
-    """Verify that when no LLM API key is configured, the bot still answers seamlessly from CSV retrieval."""
-    with patch.object(LLMClient, "is_available", return_value=False):
-        res_dict = get_response_dict("What is glioma?")
-        res_text = get_response("What is glioma?")
+def test_offline_retrieval_without_network_calls():
+    """Verify Mastishka answers directly from the local knowledge base with no LLM."""
+    res_dict = get_response_dict("What is glioma?")
+    res_text = get_response("What is glioma?")
 
-        assert res_dict["intent"] == "glioma_definition"
-        assert "Glioma" in res_text
-        assert "*Source: NCI*" in res_text or "*Sources: NCI*" in res_text
+    assert res_dict["intent"] == "glioma_definition"
+    assert "Glioma" in res_text
+    assert "*Source: NeuroScan Educational KB*" in res_text
 
 
 def test_emergency_and_diagnose_safety_replies():
@@ -174,3 +162,150 @@ def test_followup_handling_inherits_topic_keywords():
     res_dict = get_response_dict(followup_query, chat_history=history)
     assert res_dict["intent"] in {"treatment", "glioma_definition", "surgery", "chemotherapy", "radiation_therapy"}
     assert len(res_dict["retrieved_facts"]) > 0
+
+
+def test_followup_treatment_after_meningioma_does_not_repeat():
+    """Follow-up 'what about treatment?' after meningioma must return treatment info, not repeat meningioma."""
+    first = get_response_dict("what is meningioma")
+    history = [
+        {"role": "user", "content": "what is meningioma"},
+        {
+            "role": "assistant",
+            "content": first["answer"],
+            "fact_id": first["retrieved_facts"][0]["id"] if first["retrieved_facts"] else "",
+        },
+    ]
+    followup = get_response_dict("what about treatment?", chat_history=history)
+    assert followup["retrieved_facts"]
+    top_id = followup["retrieved_facts"][0]["id"]
+    assert top_id != "meningioma_definition"
+    assert followup["intent"] in {
+        "treatment",
+        "surgery",
+        "radiation_therapy",
+        "chemotherapy",
+        "treatment_overview",
+        "meningioma_treatment",
+    } or "treatment" in top_id or top_id in {"kb_med_01", "kb_med_04", "kb_med_05"}
+
+
+def test_followup_symptoms_after_glioma_does_not_repeat():
+    """Follow-up 'what are the symptoms?' after glioma returns symptoms rather than repeating definition."""
+    first = get_response_dict("what is glioma?")
+    history = [
+        {"role": "user", "content": "what is glioma?"},
+        {
+            "role": "assistant",
+            "content": first["answer"],
+            "fact_id": first["retrieved_facts"][0]["id"] if first["retrieved_facts"] else "",
+        },
+    ]
+    followup = get_response_dict("what are the symptoms?", chat_history=history)
+    assert followup["retrieved_facts"]
+    assert followup["retrieved_facts"][0]["id"] != "glioma_definition"
+    assert "symptom" in followup["answer"].lower() or "headache" in followup["answer"].lower()
+
+
+def test_followup_diagnosis_after_pituitary_does_not_repeat():
+    """Follow-up 'how is it diagnosed?' after pituitary tumor returns diagnosis info."""
+    first = get_response_dict("what is pituitary tumor?")
+    first_id = first["retrieved_facts"][0]["id"] if first["retrieved_facts"] else None
+    history = [
+        {"role": "user", "content": "what is pituitary tumor?"},
+        {
+            "role": "assistant",
+            "content": first["answer"],
+            "retrieved_facts": first["retrieved_facts"],
+        },
+    ]
+    followup = get_response_dict("how is it diagnosed?", chat_history=history)
+    assert followup["retrieved_facts"]
+    assert followup["retrieved_facts"][0]["id"] != first_id
+    assert any(k in followup["answer"].lower() for k in ("mri", "biopsy", "diagnos", "patholog", "doctor", "test"))
+
+
+def test_topic_change_to_app_help_ignores_old_medical_topic():
+    """Switching from a medical topic to an app-help question must not carry over the old topic."""
+    first = get_response_dict("what is meningioma")
+    history = [
+        {"role": "user", "content": "what is meningioma"},
+        {
+            "role": "assistant",
+            "content": first["answer"],
+            "retrieved_facts": first["retrieved_facts"],
+        },
+    ]
+    changed = get_response_dict("how do I upload an MRI scan?", chat_history=history)
+    assert changed["retrieved_facts"]
+    assert changed["intent"] == "app_help"
+    assert "upload mri" in changed["answer"].lower()
+
+
+def test_topic_change_between_medical_topics_ignores_old_topic():
+    """Switching from glioma to craniotomy must answer about craniotomy, not glioma."""
+    first = get_response_dict("what is glioma")
+    history = [
+        {"role": "user", "content": "what is glioma"},
+        {
+            "role": "assistant",
+            "content": first["answer"],
+            "retrieved_facts": first["retrieved_facts"],
+        },
+    ]
+    changed = get_response_dict("what is craniotomy?", chat_history=history)
+    assert changed["retrieved_facts"]
+    assert changed["intent"] == "treatment_overview"
+    assert "craniotomy" in changed["answer"].lower()
+
+
+def test_followup_and_treatment_never_repeats_last_fact_id():
+    """Short 'and treatment?' follow-up must never return the exact same fact_id as the prior turn."""
+    history = [
+        {"role": "user", "content": "what is meningioma"},
+        {
+            "role": "assistant",
+            "content": "Meningioma is a tumor arising from the meninges.",
+            "fact_id": "meningioma_definition",
+        },
+    ]
+    followup = get_response_dict("and treatment?", chat_history=history)
+    assert followup["retrieved_facts"]
+    assert followup["retrieved_facts"][0]["id"] != "meningioma_definition"
+
+
+def test_retriever_falls_back_to_tfidf_when_sentence_transformer_fails(monkeypatch):
+    """Simulate SentenceTransformer load failure; retriever must fall back to keyword+TF-IDF with no crash."""
+    import sentence_transformers
+
+    def _fail_load(*args, **kwargs):
+        raise OSError("Simulated offline failure: model not cached locally")
+
+    monkeypatch.setattr(sentence_transformers, "SentenceTransformer", _fail_load)
+    retriever = KnowledgeRetriever()
+    assert retriever._embed_model is None
+    assert retriever._doc_embeddings is None
+    results = retriever.retrieve("what is glioma", top_k=3)
+    assert len(results) > 0
+    assert any("glioma" in str(r.get("question", "")).lower() or "glioma" in str(r.get("answer", "")).lower() for r in results)
+
+
+def test_apptest_uses_isolated_temp_db_without_touching_real_db(monkeypatch, tmp_path):
+    """AppTest must run against an isolated temp DB via DB_PATH fixture, never the workspace brain_tumour.db."""
+    import shutil
+    from streamlit.testing.v1 import AppTest
+    from database import db as db_mod
+
+    real_db = (Path(__file__).resolve().parent.parent / "brain_tumour.db").resolve()
+    temp_db = (tmp_path / "apptest_brain_tumour.db").resolve()
+    if real_db.exists():
+        shutil.copy2(real_db, temp_db)
+    monkeypatch.setattr(db_mod, "DB_PATH", str(temp_db))
+    db_mod.initialize_database()
+
+    assert Path(db_mod.DB_PATH).resolve() == temp_db
+    assert Path(db_mod.DB_PATH).resolve() != real_db
+
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"))
+    at.run(timeout=30)
+    assert not at.exception
+    assert Path(db_mod.DB_PATH).resolve() == temp_db
