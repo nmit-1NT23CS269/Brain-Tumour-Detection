@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from chatbot.llm_client import get_llm_client
+from reports.llm_client import get_llm_client
 from utils.web_search import is_web_search_available, search_web
 
 

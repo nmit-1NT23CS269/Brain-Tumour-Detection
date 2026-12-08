@@ -54,8 +54,8 @@ from authentication import (
 from backend import analyze_uploaded_scan
 from chatbot import (
     SUGGESTED_QUESTIONS,
-    get_llm_client,
     get_response_dict as mastishka_response_dict,
+    get_retriever,
 )
 from database import (
     create_patient_record,
@@ -109,7 +109,6 @@ from reports import (
     generate_pdf_report,
     is_online_ai_report_configured,
 )
-from utils.web_search import is_web_search_available
 
 
 matplotlib.use("Agg")
@@ -2367,7 +2366,7 @@ def _handle_mastishka_message(
     *,
     chat: list[dict],
     scan_context: dict | None,
-    allow_online: bool,
+    allow_online: bool = False,
     mode: str,
 ) -> None:
     """Append exactly one user/assistant pair for a typed or chip message."""
@@ -2448,8 +2447,10 @@ def page_mastishka() -> None:
             st.session_state["page"] = prev_page
             st.rerun()
 
-    if not get_llm_client().is_available():
-        st.info("Local language model not running; answers are limited to the knowledge base.")
+    if not st.session_state.get("mastishka_retriever_ready"):
+        with st.spinner("Loading assistant knowledge base..."):
+            get_retriever()
+        st.session_state["mastishka_retriever_ready"] = True
 
     if doctor_layout:
         context_column, conversation_column = st.columns([0.85, 2.15], gap="medium")
@@ -2630,29 +2631,15 @@ def page_mastishka() -> None:
             {
                 "role": "assistant",
                 "content": (
-                    "Hi, I'm **Mastishka** 🧠 — your NeuroScan AI assistant. Ask me anything about "
-                    "brain tumors, MRI scans, symptoms, treatments, or your latest scan result. "
-                    "I answer from the app's educational knowledge base and your scan data. I'm not a doctor."
+                    "Hi, I'm **Mastishka** 🧠 — your NeuroScan AI assistant. "
+                    "I answer from the app's educational knowledge base. I'm not a doctor."
                 ),
                 "retrieved_facts": [],
             }
         ],
     )
 
-    allow_online = st.checkbox(
-        "Use online AI and medical web search for answers",
-        key=f"mastishka_online_consent_{chat_context_id}",
-        help=(
-            "When enabled, your text question and recent chat context are sent to the "
-            "configured AI/search providers. Detected patient IDs, email addresses, and "
-            "phone numbers are removed. Do not include identifying or sensitive details."
-        ),
-    )
-    if allow_online:
-        if not get_llm_client().is_available():
-            st.warning("Online AI is not configured. Configure LLM_PROVIDER and LLM_API_KEY to enable it.")
-        elif not is_web_search_available():
-            st.info("Online AI is enabled, but live web citations require a TAVILY_API_KEY.")
+    allow_online = False
 
     quick_pick = None
     user_message = None
@@ -2890,10 +2877,15 @@ def page_doctor_pending_profile() -> None:
 def page_doctor_pending_mastishka() -> None:
     _pending_doctor_header("Mastishka AI", "Mastishka AI", "Your AI assistant for learning and getting started.")
     prev_page = st.session_state.get("prev_page")
+    prev_page = st.session_state.get("prev_page")
     if prev_page and prev_page not in {"mastishka", "doctor_pending_mastishka"}:
         if st.button("← Return to previous page", key="pending_mastishka_return_prev"):
             st.session_state["page"] = prev_page
             st.rerun()
+    if not st.session_state.get("mastishka_retriever_ready"):
+        with st.spinner("Loading assistant knowledge base..."):
+            get_retriever()
+        st.session_state["mastishka_retriever_ready"] = True
     st.markdown(
         '<div class="pending-banner">Pending account · General guidance only. Patient data and clinical tools unlock after approval.</div>',
         unsafe_allow_html=True,

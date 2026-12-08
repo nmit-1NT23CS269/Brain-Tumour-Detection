@@ -184,7 +184,7 @@ class KnowledgeRetriever:
             from sentence_transformers import SentenceTransformer
 
             corpus_hash = hashlib.sha256("\n".join(corpus_texts).encode("utf-8")).hexdigest()
-            self._embed_model = SentenceTransformer(EMBEDDING_MODEL_NAME)
+            self._embed_model = SentenceTransformer(EMBEDDING_MODEL_NAME, local_files_only=True)
             if EMBEDDING_CACHE_PATH.exists():
                 cached = np.load(EMBEDDING_CACHE_PATH, allow_pickle=False)
                 if str(cached["corpus_hash"]) == corpus_hash and cached["embeddings"].shape[0] == len(corpus_texts):
@@ -298,7 +298,7 @@ def get_retriever() -> KnowledgeRetriever:
         try:
             import streamlit as st
 
-            @st.cache_resource(show_spinner=False)
+            @st.cache_resource(show_spinner="Loading assistant knowledge base...")
             def _cached_retriever() -> KnowledgeRetriever:
                 return KnowledgeRetriever()
 
